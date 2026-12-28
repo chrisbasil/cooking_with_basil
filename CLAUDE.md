@@ -8,7 +8,7 @@ Cooking with Basil is a **home meal planning app** built as a static frontend ba
 
 ## Key Files
 
-- **app/home.html** — The entire frontend app. Shopping-list selection persists in localStorage under `cwb.*` keys.
+- **app/home.html** — The entire frontend app: main site, cooking view, editor and shopping list. The list (chosen recipes, multipliers, unticked lines, staples put back) persists in localStorage under `cwb.*` keys.
 - **app/seed.html** — One-time migration script that seeded Supabase from `recipes_data.json` + staging stubs. Historical; the migration is complete.
 - **private/** — Gitignored folder for local-only files: the photo-scraping script, recipe mapping CSVs, the source URL list, and `private/reference/` SQL dumps. Never pushed. The old `recipes_data.json` export is no longer kept in the repo.
 - **supabase/functions/parse-recipe/index.ts** — Edge Function: the single source of truth for recipe parsing. Handles `kind: 'url' | 'html' | 'text' | 'images'`; don't add a second parsing path in the client.
@@ -61,14 +61,30 @@ No more staging folder — recipes are either complete or flagged incomplete in 
 ## Taxonomy
 
 Vocabularies live in Supabase — **not** hardcoded in JS. The app loads them at
-startup via `loadVocab()` in `app/home.html` and caches them on `window.VOCAB`.
+startup via `loadVocab()` in `app/home.html` and keeps them in `VOCAB`.
 To add or rename a category/cuisine/tag, edit the row in Supabase; no deploy needed.
 The vocab tables are `categories`, `proteins`, `cuisines`, `difficulties`, and
 `tag_vocab` (see `supabase/schema.sql` + `supabase/migrations/2026-04-12-taxonomy-and-protein.sql`).
 
-Recipe tags stay free-form in `recipes.tags text[]`. The wizard uses a `<datalist>`
-against `tag_vocab` for autocomplete but does not reject unseen values — unknown
-tags still surface in the filter dropdown alongside the canonical vocab.
+Recipe tags live in `recipe_tags` and must exist in `tag_vocab`. The editor accepts typed
+tags, matches them to the vocab by label or key, and tells the user which ones it left off.
+
+`category_key` is whatever the user picks in the editor. `match_keywords` only prefills the
+category on import and covers old rows that have none.
+
+## App behavior worth knowing
+
+- **Saving is optimistic.** `saveExisting()` shows the edited recipe right away and writes behind
+  it. If the write fails, it puts the old version back and offers the draft again. Don't add a
+  full reload or a confirmation step to saving.
+- **Ingredients and steps are stored as plain text.** `ingredientRows()` / `stepRows()` turn them
+  into rows, and `ingredientsToText()` / `stepsToText()` turn them back. Text the user didn't
+  touch is saved back exactly as it was.
+- **Pantry staples** (oil, butter, salt, spices) stay off the shopping list. The word lists are
+  `BUY`, `STAPLE` and `ALWAYS_STAPLE` in `app/home.html`. If something lands on the wrong side,
+  fix it there.
+- **The list goes out as plain lines only**, one item per line with no bullets, checkboxes or
+  headings, so Reminders and Notes split it correctly.
 
 ## Product Vision
 
