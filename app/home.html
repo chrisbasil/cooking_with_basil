@@ -112,11 +112,11 @@ textarea.field { padding: 9px 12px; line-height: 24px; resize: none; overflow: h
 .row .pick { flex: none; width: 104px; }
 .note { font-size: 17px; line-height: 26px; color: var(--muted); }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+.foot > :first-child:last-child { margin-left: -12px; }
 .foot > span { flex: 1 1 200px; overflow-wrap: anywhere; }
 .welcome { max-width: 560px; padding: 20px 0 48px; }
 .welcome h1 { font-weight: 650; font-size: 36px; line-height: 42px; letter-spacing: -.02em; }
 .welcome p { margin: 12px 0 20px; font-size: 18px; line-height: 28px; }
-.welcome small { display: block; margin-top: 16px; color: var(--muted); font-size: 15px; line-height: 23px; }
 
 .hover-card { position: fixed; z-index: 9; width: 320px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--lift); pointer-events: none; animation: rise .16s ease-out; }
 .hover-card h3 { margin-bottom: 6px; font-weight: 650; font-size: 18px; line-height: 24px; }
@@ -774,11 +774,11 @@ function drawHome() {
   document.querySelectorAll('.pot').forEach((p) => { p.disabled = !ready; });
   ['searchWrap', 'addBtn', 'listBtn'].forEach((id) => { $(id).hidden = !ready; });
   updateListButton();
-  $('foot').hidden = !currentUser;
-  $('foot').replaceChildren(
-    el('span', null, ready ? plural(recipes.length, 'recipe') + ' in the family kitchen' : '', currentUser && ready ? '. Signed in as ' + currentUser.email : ''),
+  $('foot').replaceChildren(...[
+    currentUser && el('span', null, ready ? plural(recipes.length, 'recipe') + ' in the family kitchen' : '', ready ? '. Signed in as ' + currentUser.email : ''),
     ready && el('button', { class: 'btn btn-text', type: 'button', onclick: exportAll }, 'Export all recipes'),
-    el('button', { class: 'btn btn-text', type: 'button', onclick: signOut }, 'Sign out'));
+    currentUser && el('button', { class: 'btn btn-text', type: 'button', onclick: signOut }, 'Sign out'),
+    el('a', { class: 'btn btn-text', href: 'https://christopherbasil.com' }, 'christopherbasil.com')].filter(Boolean));
   $('foot').querySelectorAll('span').forEach((s) => { s.normalize(); });
   drawShelf();
 }
@@ -798,10 +798,9 @@ function drawShelf() {
     return markPots();
   }
   if (loadState === 'signed-out') {
-    shelf.replaceChildren(el('div', { class: 'welcome' }, el('h1', null, 'Our family’s recipes live here'),
-      el('p', null, 'Sign in to find something to cook and build your shopping list.'),
-      el('button', { class: 'btn btn-main', type: 'button', onclick: () => openAuth() }, 'Sign in'),
-      el('small', null, 'Need access, or forgot your password? Ask the person who shared this with you.')));
+    shelf.replaceChildren(el('div', { class: 'welcome' }, el('h1', null, 'What are we cooking this week?'),
+      el('p', null, 'Need access, or forgot your password? Ask the person who shared this with you.'),
+      el('button', { class: 'btn btn-main', type: 'button', onclick: () => openAuth() }, 'Sign in')));
     return markPots();
   }
   shelf.replaceChildren(
