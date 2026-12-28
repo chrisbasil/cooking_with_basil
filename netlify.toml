@@ -4,6 +4,16 @@
 [build]
   publish = "."
 
+# The app lives at cookingwithbasil.christopherbasil.com. Send old netlify.app
+# links there, keeping the path. This rule must stay first (Netlify uses the
+# first match), and force is required because the paths match real files.
+# Deploy previews use other hostnames, so they are not affected.
+[[redirects]]
+  from = "https://cookingwithbasil.netlify.app/*"
+  to = "https://cookingwithbasil.christopherbasil.com/:splat"
+  status = 301
+  force = true
+
 # Send the bare domain to the app entry point. This is a redirect (302), not a
 # 200 rewrite, on purpose: the browser URL becomes /app/home.html so the page's
 # relative asset paths (assets/categories/*.svg and DB icon_path values) resolve
