@@ -42,8 +42,9 @@ var SUPABASE_ANON_KEY = 'sb_publishable_...';   // new-style publishable key
 Use the new publishable key (`sb_publishable_...`), not the legacy anon JWT. The
 legacy JWT API keys are disabled on this project, so the old `eyJ...` anon key no
 longer works. The publishable key is safe to embed in client code; RLS is the
-security boundary. The site deploys from `main` via GitHub Pages, so the key has
-to be committed to `home.html` to reach the live site.
+security boundary. The site deploys from `main` via Netlify (config in
+`netlify.toml`), so the key has to be committed to `home.html` to reach the live
+site at https://cookingwithbasil.christopherbasil.com.
 
 ## Recipe Pipeline
 
