@@ -2,7 +2,9 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=app/home.html">
+<!-- Emailed sign-in and reset links land here with a token in the hash. A meta refresh drops it, so forward it by script. -->
+<script>location.replace('app/home.html' + location.search + location.hash);</script>
+<noscript><meta http-equiv="refresh" content="0; url=app/home.html"></noscript>
 <title>Cooking with Basil</title>
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
