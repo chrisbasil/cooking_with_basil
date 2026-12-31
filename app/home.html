@@ -235,6 +235,7 @@ dialog::backdrop { background: rgba(30, 43, 58, .5); }
 dialog h2 { margin-bottom: 8px; font-weight: 650; font-size: 22px; line-height: 28px; overflow-wrap: break-word; }
 dialog p { margin-bottom: 16px; color: var(--muted); }
 dialog label { display: block; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+#authForgot { margin: -8px 0 0 -12px; }
 dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .form-error { color: var(--danger); font-size: 15px; font-weight: 600; }
 .form-error:empty { display: none; }
@@ -304,11 +305,24 @@ dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
     <p id="authReason">Sign in to see, add and edit recipes.</p>
     <label>Email<input class="field" type="email" id="authEmail" autocomplete="email"></label>
     <label>Password<input class="field" type="password" id="authPassword" autocomplete="current-password"></label>
+    <button class="btn btn-text" type="button" id="authForgot">Forgot password?</button>
     <div class="form-error" id="authError" role="alert"></div>
     <div class="actions">
       <button class="btn btn-text" type="button" id="authCancel">Cancel</button>
       <button class="btn" type="button" id="authSignUp">Sign up</button>
       <button class="btn btn-main" type="submit" id="authSignIn">Sign in</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="passwordDialog" aria-labelledby="passwordHeading">
+  <form id="passwordForm" method="dialog" novalidate>
+    <h2 id="passwordHeading">Set a new password</h2>
+    <p>Use at least 6 characters.</p>
+    <label>New password<input class="field" type="password" id="newPassword" autocomplete="new-password"></label>
+    <div class="form-error" id="passwordError" role="alert"></div>
+    <div class="actions">
+      <button class="btn btn-text" type="button" id="passwordCancel">Cancel</button>
+      <button class="btn btn-main" type="submit" id="passwordSave">Save password</button>
     </div>
   </form>
 </dialog>
@@ -595,16 +609,26 @@ function start() {
   wireDialogs();
   drawHome();
   if (!window.supabase) { loadState = 'failed'; drawHome(); return; }
+  // Emailed links land here with their result in the hash. Read it before Supabase clears it.
+  const landing = new URLSearchParams(location.hash.slice(1));
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   let known; // the user id the page is showing, undefined until auth reports in
   sb.auth.onAuthStateChange((event, session) => {
     currentUser = session ? session.user : null;
+    // Other open tabs hear this event too, so only ask in the one the link opened.
+    if (event === 'PASSWORD_RECOVERY' && landing.get('type') === 'recovery') openNewPassword();
     const id = currentUser ? currentUser.id : null;
     if (id === known) return;
     known = id;
     // Supabase calls can't run inside this callback, so let it finish first.
     setTimeout(loadEverything, 0);
   });
+  if (landing.get('error_code')) {
+    history.replaceState(null, '', location.pathname + location.search);
+    openAuth(landing.get('error_code') === 'otp_expired'
+      ? 'That link has expired or was already used. For a new one, enter your email and choose “Forgot password?”'
+      : 'That link didn’t work. Sign in, or choose “Forgot password?” for a new one.');
+  }
   window.addEventListener('popstate', showScreen);
   window.addEventListener('beforeunload', (e) => {
     if (savesInFlight || (screen === 'edit' && draftChanged())) e.preventDefault();
@@ -1668,6 +1692,36 @@ async function submitAuth(signUp) {
   $('authDialog').close();
   toast(signUp && !res.data.session ? 'Check your email to confirm your account.' : 'You’re signed in.');
 }
+async function sendReset() {
+  const email = $('authEmail').value.trim();
+  const fail = (m) => { $('authError').textContent = m; };
+  fail('');
+  if (!email) { fail('Enter your email first.'); $('authEmail').focus(); return; }
+  $('authForgot').disabled = true;
+  const res = await sb.auth.resetPasswordForEmail(email).catch((e) => ({ error: e }));
+  $('authForgot').disabled = false;
+  if (res.error) return fail(res.error.message);
+  $('authDialog').close();
+  toast('If that email has an account, a reset link is on its way.');
+}
+function openNewPassword() {
+  if ($('authDialog').open) $('authDialog').close();
+  $('passwordError').textContent = '';
+  if (!$('passwordDialog').open) $('passwordDialog').showModal();
+}
+async function saveNewPassword() {
+  const password = $('newPassword').value;
+  const fail = (m) => { $('passwordError').textContent = m; };
+  fail('');
+  if (password.length < 6) return fail('Use a password with at least 6 characters.');
+  $('passwordSave').disabled = true;
+  const res = await sb.auth.updateUser({ password }).catch((e) => ({ error: e }));
+  $('passwordSave').disabled = false;
+  if (res.error) return fail(res.error.message);
+  $('newPassword').value = '';
+  $('passwordDialog').close();
+  toast('Password saved. You’re signed in.');
+}
 async function signOut() {
   await sb.auth.signOut();
   toast('Signed out.');
@@ -1676,6 +1730,9 @@ function wireDialogs() {
   $('authForm').onsubmit = (e) => { e.preventDefault(); submitAuth(false); };
   $('authSignUp').onclick = () => submitAuth(true);
   $('authCancel').onclick = () => $('authDialog').close();
+  $('authForgot').onclick = sendReset;
+  $('passwordForm').onsubmit = (e) => { e.preventDefault(); saveNewPassword(); };
+  $('passwordCancel').onclick = () => $('passwordDialog').close();
   $('deleteNo').onclick = () => $('deleteDialog').close();
   $('deleteYes').onclick = deleteRecipe;
 }
