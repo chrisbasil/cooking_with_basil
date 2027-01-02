@@ -1,6 +1,6 @@
-# AGENTS.md
+# Cooking with Basil: instructions for coding agents
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Claude and Codex both work from this file. `CLAUDE.md` is a link to it, so edit only `AGENTS.md`.
 
 ## Project Overview
 
@@ -49,7 +49,7 @@ site at https://cookingwithbasil.christopherbasil.com.
 ## Recipe Pipeline
 
 **Edge-function secret**: `ANTHROPIC_API_KEY` must be set via
-`supabase secrets set ANTHROPIC_API_KEY=sk-ant-…` before Codex paths will work.
+`supabase secrets set ANTHROPIC_API_KEY=sk-ant-…` before Claude paths will work.
 The JSON-LD fast path works without the secret.
 
 **Debugging bad imports**: every import attempt (success or failure) writes a
