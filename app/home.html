@@ -180,6 +180,24 @@ textarea.field { padding: 9px 12px; line-height: 24px; resize: none; overflow: h
 .edit .main { display: flex; flex-direction: column; }
 .rows { display: flex; flex-direction: column; gap: 4px; }
 .rows.steps { gap: 8px; }
+.edit .rows { margin: 0 -12px 0 -24px; } /* handles sit in the gutter, text stays lined up */
+.edit-row { position: relative; display: flex; align-items: stretch; }
+.edit-row .field { flex: 1; width: auto; min-width: 0; }
+.grip, .row-more { flex: none; display: flex; align-items: flex-start; justify-content: center; padding: 14px 0 0; border: 0; border-radius: 6px; background: none; color: var(--line-strong); }
+.grip { width: 24px; cursor: grab; touch-action: none; scroll-margin: 110px 0 24px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.row-more { width: 32px; height: 44px; cursor: pointer; scroll-margin: 110px 0 24px; }
+.grip:hover, .row-more:hover, .edit-row:has(:popover-open) .row-more { color: var(--ink); }
+.row-menu { position: absolute; inset: auto; width: 168px; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); box-shadow: var(--lift); }
+.row-menu button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 6px; background: none; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.row-menu button:hover { background: var(--sunken); }
+.row-menu .is-danger { color: var(--danger); }
+.row-menu .is-danger:hover { background: #fbeae7; }
+.is-sorting .edit-row { transition: transform .15s ease-out; }
+.is-sorting .edit-row.is-held { z-index: 2; transition: none; }
+.is-held .field { border-color: var(--accent); box-shadow: var(--lift); }
+.is-held .grip { color: var(--accent); }
+body:has(.is-sorting) { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+body:has(.is-sorting) .grip { cursor: grabbing; }
 .rows .field { padding: 10px 12px; line-height: 22px; }
 .rows.steps .field { min-height: 72px; font-size: 17px; line-height: 26px; }
 .add-row { align-self: flex-start; margin-top: 4px; }
@@ -260,6 +278,8 @@ dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
   .side { flex: none; padding: 12px; }
   .main { padding: 12px 16px 32px 4px; }
   .edit .main { padding: 12px 12px 32px; }
+  .edit .rows { margin: 0 -8px; }
+  .grip { width: 28px; }
   .bring-in, .unfinished { padding-left: 16px; padding-right: 16px; }
   /* Ingredients stay in view while the steps scroll. */
   .cooking { height: 100vh; height: 100dvh; min-height: 0; }
@@ -533,9 +553,11 @@ let toastTimer;
 function toast(message, action) {
   clearTimeout(toastTimer);
   const close = () => { clearTimeout(toastTimer); $('toastHost').replaceChildren(); };
-  $('toastHost').replaceChildren(el('div', { class: 'toast' }, el('span', null, message),
-    action && el('button', { type: 'button', onclick: () => { close(); action.run(); } }, action.label)));
+  const node = el('div', { class: 'toast' }, el('span', null, message),
+    action && el('button', { type: 'button', onclick: () => { close(); action.run(); } }, action.label));
+  $('toastHost').replaceChildren(node);
   toastTimer = setTimeout(close, action ? 9000 : 4000);
+  return node;
 }
 
 /* ── State ───────────────────────────────────────────────── */
@@ -716,6 +738,7 @@ function showScreen() {
 
   const changed = next !== screen;
   screen = next;
+  if (undoToast && next !== 'edit') { undoToast.remove(); undoToast = null; } // nothing left to undo
   ['home', 'cook', 'edit', 'list'].forEach((s) => { $(s).hidden = s !== next; });
   hideHoverCard();
   let title = '';
@@ -1101,6 +1124,7 @@ let draft = null;
 let setAside = null;
 let savesInFlight = 0;
 let rowNodes = {};
+let undoToast = null;
 const DRAFT_FIELDS = ['title', 'category', 'cuisine', 'protein', 'difficulty', 'total_time', 'prep_time', 'cook_time', 'servings', 'summary', 'tagText', 'source', 'notes', 'ing', 'steps'];
 const snapshot = (d) => JSON.stringify(DRAFT_FIELDS.map((k) => Array.isArray(d[k]) ? cleanRows(d[k]) : d[k]));
 const draftChanged = () => !!draft && snapshot(draft) !== draft.start;
@@ -1174,7 +1198,8 @@ function drawEditor() {
 
 function drawRows(kind) {
   const d = draft, name = kind === 'ing' ? 'Ingredient ' : 'Step ';
-  rowNodes[kind].replaceChildren(...d[kind].map((text, n) => el('textarea', {
+  const y = window.scrollY;
+  rowNodes[kind].replaceChildren(...d[kind].map((text, n) => el('div', { class: 'edit-row' }, rowGrip(kind, n), el('textarea', {
     class: 'field quiet', rows: '1', 'aria-label': name + (n + 1), value: text,
     oninput: (e) => {
       const t = e.target;
@@ -1201,8 +1226,9 @@ function drawRows(kind) {
         focusRow(kind, Math.max(0, n - 1), true);
       }
     }
-  })));
+  }), rowMenu(kind, n))));
   rowNodes[kind].querySelectorAll('textarea').forEach(fit);
+  window.scrollTo(0, y);
 }
 function insertRow(kind, at, text) {
   draft[kind].splice(at, 0, text);
@@ -1210,11 +1236,129 @@ function insertRow(kind, at, text) {
   focusRow(kind, at);
 }
 function focusRow(kind, n, atEnd) {
-  const t = rowNodes[kind].children[n];
-  if (!t) return;
+  const row = rowNodes[kind].children[n];
+  if (!row) return;
+  const t = row.querySelector('textarea');
   t.focus();
   const at = atEnd ? t.value.length : 0;
   t.setSelectionRange(at, at);
+}
+const rowPart = (kind, n, part) => rowNodes[kind].children[n].querySelector(part);
+
+// The handle on the left: drag it, or focus it and use the arrow keys.
+function rowGrip(kind, n) {
+  return el('button', {
+    class: 'grip', type: 'button', title: 'Drag to reorder',
+    'aria-label': 'Move ' + (kind === 'ing' ? 'ingredient ' : 'step ') + (n + 1) + '. Drag, or use the up and down arrow keys',
+    onpointerdown: (e) => dragRow(kind, n, e),
+    onkeydown: (e) => {
+      const to = n + (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
+      if (to === n) return;
+      e.preventDefault();
+      if (to < 0 || to >= draft[kind].length) return;
+      moveRow(kind, n, to);
+      rowPart(kind, to, '.grip').focus();
+    }
+  }, svg({ width: 10, height: 16, viewBox: '0 0 10 16', fill: 'currentColor' }, '<circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/>'));
+}
+function rowMenu(kind, n) {
+  const id = 'row-menu-' + kind + '-' + n;
+  const more = el('button', { class: 'row-more', type: 'button', popovertarget: id, title: 'Insert or delete', 'aria-label': 'Insert or delete around ' + (kind === 'ing' ? 'ingredient ' : 'step ') + (n + 1) },
+    svg({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor' }, '<circle cx="2.5" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="13.5" cy="8" r="1.6"/>'));
+  const menu = el('div', {
+    id, class: 'row-menu', popover: 'auto',
+    onbeforetoggle: (e) => { // under the button, or above it near the bottom of the window
+      if (e.newState !== 'open') return;
+      const at = more.getBoundingClientRect(), tall = 146;
+      const top = at.bottom + tall > window.innerHeight ? at.top - tall : at.bottom;
+      menu.style.top = top + window.scrollY + 'px';
+      menu.style.left = at.right - 168 + window.scrollX + 'px';
+    }
+  },
+    el('button', { type: 'button', onclick: () => insertRow(kind, n, '') }, 'Insert above'),
+    el('button', { type: 'button', onclick: () => insertRow(kind, n + 1, '') }, 'Insert below'),
+    el('button', { type: 'button', class: 'is-danger', onclick: () => deleteRow(kind, n) }, 'Delete'));
+  return [more, menu];
+}
+function moveRow(kind, from, to) {
+  const rows = draft[kind];
+  rows.splice(to, 0, ...rows.splice(from, 1));
+  drawRows(kind);
+}
+function deleteRow(kind, n) {
+  const rows = draft[kind], [text] = rows.splice(n, 1);
+  if (!rows.length) rows.push('');
+  drawRows(kind);
+  rowPart(kind, Math.min(n, rows.length - 1), '.row-more').focus();
+  if (!text.trim()) return;
+  undoToast = toast((kind === 'ing' ? 'Ingredient' : 'Step') + ' deleted.', { label: 'Undo', run: () => {
+    if (!draft || draft[kind] !== rows) return;
+    const at = Math.min(n, rows.length);
+    rows.splice(at, rows.length === 1 && !rows[0] ? 1 : 0, text);
+    drawRows(kind);
+    rowPart(kind, Math.min(at, rows.length - 1), '.row-more').focus();
+  } });
+}
+
+// The held row follows the pointer while the others slide out of its way. The
+// draft only changes on drop, so Escape or an interrupted touch changes nothing.
+let dragging = false;
+function dragRow(kind, n, e) {
+  const d = draft, host = rowNodes[kind], rows = Array.from(host.children), held = rows[n], grip = e.currentTarget;
+  if (e.button || dragging || rows.length < 2) return;
+  e.preventDefault(); // no text selection
+  dragging = true;
+  grip.setPointerCapture(e.pointerId);
+  const boxes = rows.map((r) => ({ top: r.offsetTop, bottom: r.offsetTop + r.offsetHeight, mid: r.offsetTop + r.offsetHeight / 2 }));
+  const me = boxes[n], last = boxes[boxes.length - 1];
+  const step = me.bottom - me.top + boxes[1].top - boxes[0].bottom;
+  const startY = e.clientY, startPage = e.clientY + window.scrollY;
+  let y = startY, to = n, moved = false, frame = 0;
+
+  const place = () => {
+    const by = Math.max(boxes[0].top - me.top, Math.min(last.bottom - me.bottom, y + window.scrollY - startPage));
+    to = n;
+    if (by < 0) while (to > 0 && me.top + by < boxes[to - 1].mid) to--;
+    else while (to < rows.length - 1 && me.bottom + by > boxes[to + 1].mid) to++;
+    rows.forEach((r, i) => {
+      const slide = i === n ? by : i < n && i >= to ? step : i > n && i <= to ? -step : 0;
+      r.style.transform = slide ? 'translateY(' + slide + 'px)' : '';
+    });
+  };
+  const tick = () => {
+    if (!grip.isConnected || draft !== d) return finish(false);
+    if (moved) { // scroll along when held near the top or bottom of the window
+      const box = host.getBoundingClientRect(), ceiling = document.querySelector('#edit .bar').offsetHeight + 48, floor = window.innerHeight - 64;
+      if (y < ceiling && y < startY && box.top < ceiling) window.scrollBy(0, -Math.min(14, (ceiling - y) / 5));
+      else if (y > floor && y > startY && box.bottom > floor) window.scrollBy(0, Math.min(14, (y - floor) / 5));
+      place();
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  const onMove = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    y = ev.clientY;
+    if (moved || Math.abs(y - startY) < 4) return;
+    moved = true;
+    host.classList.add('is-sorting');
+    held.classList.add('is-held');
+  };
+  const onUp = (ev) => { if (ev.pointerId === e.pointerId) { y = ev.clientY; finish(true); } };
+  const onCancel = (ev) => { if (ev.pointerId === e.pointerId) finish(false); };
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); finish(false); } };
+  const on = { pointermove: onMove, pointerup: onUp, pointercancel: onCancel, keydown: onKey };
+  function finish(drop) {
+    cancelAnimationFrame(frame);
+    Object.keys(on).forEach((k) => window.removeEventListener(k, on[k], true));
+    dragging = false;
+    if (drop && moved) place();
+    host.classList.remove('is-sorting');
+    held.classList.remove('is-held');
+    rows.forEach((r) => { r.style.transform = ''; });
+    if (drop && moved && to !== n && draft === d && grip.isConnected) moveRow(kind, n, to);
+  }
+  Object.keys(on).forEach((k) => window.addEventListener(k, on[k], true));
+  tick();
 }
 
 function drawMeta(host, saveBtn) {
